@@ -1,14 +1,37 @@
 import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Platform, KeyboardAvoidingView } from 'react-native';
 import { Link, useRouter } from 'expo-router';
-import { Mail, Lock, ArrowRight } from 'lucide-react-native';
+import { Mail, Lock, ArrowRight, AlertCircle, Loader2 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '../context/AuthContext';
 
 export default function Login() {
   const router = useRouter();
+  const { login } = useAuth();
+  
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  const handleSubmit = () => {
-    router.replace('/dashboard');
+  const handleSubmit = async () => {
+    if (!email || !password) {
+      setError('Please enter both email and access key');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+
+    const result = await login(email, password);
+    
+    setIsSubmitting(false);
+    
+    if (result.ok) {
+      router.replace('/dashboard');
+    } else {
+      setError(result.error || 'Authentication failed');
+    }
   };
 
   return (
@@ -56,6 +79,8 @@ export default function Login() {
                         placeholder="manager@parkaddis.com"
                         keyboardType="email-address"
                         autoCapitalize="none"
+                        value={email}
+                        onChangeText={setEmail}
                         placeholderTextColor="#cbd5e1"
                       />
                     </View>
@@ -72,19 +97,35 @@ export default function Login() {
                         className="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-2xl text-slate-900 font-headline font-semibold focus:border-primary"
                         placeholder="••••••••••••"
                         secureTextEntry
+                        value={password}
+                        onChangeText={setPassword}
                         placeholderTextColor="#cbd5e1"
                       />
                     </View>
                   </View>
                 </View>
+                
+                {error && (
+                  <View className="bg-red-50 p-4 rounded-xl flex-row items-center gap-3 border border-red-100">
+                    <AlertCircle size={20} color="#dc2626" />
+                    <Text className="text-red-600 text-xs font-bold flex-1">{error}</Text>
+                  </View>
+                )}
 
                 <View className="pt-4">
                   <TouchableOpacity
                     onPress={handleSubmit}
+                    disabled={isSubmitting}
                     className="w-full bg-primary flex-row items-center justify-center py-5 rounded-2xl shadow-xl shadow-primary/20 active:opacity-90 gap-2"
                   >
-                    <Text className="text-white font-headline font-bold text-base">Login as Manager</Text>
-                    <ArrowRight size={20} color="white" />
+                    {isSubmitting ? (
+                      <Loader2 size={24} color="white" className="animate-spin" />
+                    ) : (
+                      <>
+                        <Text className="text-white font-headline font-bold text-base">Login as Manager</Text>
+                        <ArrowRight size={20} color="white" />
+                      </>
+                    )}
                   </TouchableOpacity>
                 </View>
 

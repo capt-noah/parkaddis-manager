@@ -22,12 +22,15 @@ import Animated, {
   Easing
 } from 'react-native-reanimated';
 
+import { apiFetch } from '../lib/api';
+
 export default function Scanner() {
   const router = useRouter();
   const [permission, requestPermission] = useCameraPermissions();
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [torch, setTorch] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Animation values
   const scanLineY = useSharedValue(0);
@@ -51,26 +54,71 @@ export default function Scanner() {
     };
   });
 
-  const startScan = () => {
-    if (isScanning) return;
-    setIsScanning(true);
-    let progress = 0;
-    const interval = setInterval(() => {
-      progress += 20;
-      setScanProgress(progress);
-      if (progress >= 100) {
-        clearInterval(interval);
-        setTimeout(() => {
-          router.push('/success');
-        }, 800);
+  const handleScan = async (data: string) => {
+    if (isScanning || !data) return;
+    
+    // Extract token if it's a URL (ParkAddis standard)
+    let qrToken = data;
+    if (data.includes('/r/') || data.includes('token=')) {
+      try {
+        const parts = data.split('/');
+        qrToken = parts[parts.length - 1].split('?')[0];
+      } catch (e) {
+        qrToken = data;
       }
-    }, 300);
+    }
+
+    setIsScanning(true);
+    setError(null);
+    setScanProgress(30);
+
+    const interval = setInterval(() => {
+      setScanProgress(p => Math.min(p + 10, 95));
+    }, 150);
+
+    try {
+      const result = await apiFetch<any>('/reservation/validate', {
+        method: 'POST',
+        body: JSON.stringify({ qrToken }),
+      });
+
+      clearInterval(interval);
+      
+      if (result.ok && result.data) {
+        setScanProgress(100);
+        
+        // Handle potential wrapped response
+        const reservation = result.data.data || result.data.reservation || result.data.reservedSpot || result.data;
+        
+        setTimeout(() => {
+          if (reservation.status === 'ACTIVE') {
+            router.push({
+              pathname: '/success',
+              params: { reservationId: reservation.id }
+            });
+          } else if (reservation.status === 'COMPLETED') {
+            router.push({
+              pathname: '/checkout-success',
+              params: { reservationId: reservation.id }
+            });
+          } else {
+            router.push('/dashboard');
+          }
+        }, 600);
+      } else {
+        setIsScanning(false);
+        setError(result.error || 'This QR code is not valid or has expired.');
+      }
+    } catch (err: any) {
+      clearInterval(interval);
+      setIsScanning(false);
+      setError('Connection failed. Please check your network.');
+    }
   };
 
-  const handleBarCodeScanned = ({ type, data }: { type: string; data: string }) => {
-    if (!isScanning) return;
-    // Auto scan if barcode found
-    startScan();
+  const handleBarCodeScanned = (result: { data: string }) => {
+    if (isScanning || !result.data) return;
+    handleScan(result.data);
   };
 
   if (!permission) {
@@ -146,7 +194,7 @@ export default function Scanner() {
             </View>
           </View>
 
-          {/* Scanning Progress Overlay */}
+          {/* Scanning Progress & Status Overlay */}
           {isScanning && (
             <View className="absolute inset-0 bg-primary/30 items-center justify-center z-20" style={{ backgroundColor: 'rgba(6, 78, 59, 0.6)' }}>
               {scanProgress < 100 ? (
@@ -164,6 +212,19 @@ export default function Scanner() {
               )}
             </View>
           )}
+
+          {error && (
+            <View className="absolute inset-0 bg-red-600/90 items-center justify-center z-20 p-8">
+              <AlertCircle size={48} color="white" className="mb-4" />
+              <Text className="text-white font-headline font-bold text-lg text-center">{error}</Text>
+              <TouchableOpacity 
+                onPress={() => setError(null)}
+                className="mt-6 bg-white px-6 py-2.5 rounded-full"
+              >
+                <Text className="text-red-600 font-bold uppercase text-[10px] tracking-widest">Try Again</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
         {/* Controls */}
@@ -179,7 +240,7 @@ export default function Scanner() {
           </TouchableOpacity>
 
           <TouchableOpacity 
-            onPress={startScan}
+            onPress={() => handleScan('MOCK_TEST_TOKEN')} // For manual testing without camera
             disabled={isScanning}
             className="items-center gap-3 active:scale-95 transition-all"
           >

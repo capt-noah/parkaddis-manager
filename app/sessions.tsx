@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,24 +13,17 @@ import BottomNav from '../components/BottomNav';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 
+import { apiFetch } from '../lib/api';
+
 interface Session {
   id: string;
-  plate: string;
+  plateNumber: string;
   duration: string;
   accrued: string;
-  status: 'active' | 'completed';
-  paid: boolean;
+  status: 'RESERVED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  paymentStatus: 'PENDING' | 'PAID';
   startTime: string;
 }
-
-const allSessions: Session[] = [
-  { id: '1', plate: 'AA 3-28941', duration: '02h 45m', accrued: '110', status: 'active', paid: true, startTime: '09:15 AM' },
-  { id: '2', plate: 'OR B-90112', duration: '00h 15m', accrued: '25', status: 'active', paid: false, startTime: '11:45 AM' },
-  { id: '3', plate: 'AA 4-55120', duration: '01h 10m', accrued: '60', status: 'completed', paid: true, startTime: '08:30 AM' },
-  { id: '4', plate: 'AA 2-11894', duration: '04h 22m', accrued: '180', status: 'active', paid: true, startTime: '07:45 AM' },
-  { id: '5', plate: 'OR 2-A9022', duration: '00h 45m', accrued: '40', status: 'completed', paid: false, startTime: '10:00 AM' },
-  { id: '6', plate: 'AA 1-77231', duration: '03h 05m', accrued: '125', status: 'completed', paid: true, startTime: '06:15 AM' },
-];
 
 type SessionFilter = 'all' | 'active' | 'unpaid' | 'completed';
 
@@ -40,11 +33,33 @@ export default function Sessions() {
   const [activeFilter, setActiveFilter] = useState<SessionFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [allSessions, setAllSessions] = useState<Session[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const { isDark } = useTheme();
 
-  const onRefresh = () => {
+  const fetchData = async () => {
+    setIsLoading(true);
+    const result = await apiFetch<Session[]>('/reservation');
+    
+    if (result.ok && result.data) {
+      // Handle potential wrapped response { data: [...] } or direct array [...]
+      const sessions = Array.isArray(result.data) 
+        ? result.data 
+        : (result.data as any).data || (result.data as any).reservations || [];
+        
+      setAllSessions(Array.isArray(sessions) ? sessions : []);
+    }
+    setIsLoading(false);
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
+    await fetchData();
+    setRefreshing(false);
   };
 
   const filteredSessions = useMemo(() => {
@@ -53,16 +68,17 @@ export default function Sessions() {
       if (activeFilter === 'all') {
         matchesFilter = true;
       } else if (activeFilter === 'active') {
-        matchesFilter = session.status === 'active';
+        matchesFilter = session.status === 'ACTIVE';
       } else if (activeFilter === 'unpaid') {
-        matchesFilter = session.status === 'completed' && !session.paid;
+        matchesFilter = session.paymentStatus === 'PENDING';
       } else if (activeFilter === 'completed') {
-        matchesFilter = session.status === 'completed' && session.paid;
+        matchesFilter = session.status === 'COMPLETED';
       }
-      const matchesSearch = session.plate.toLowerCase().includes(searchQuery.toLowerCase());
+      const plate = session.plateNumber || '';
+      const matchesSearch = plate.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesFilter && matchesSearch;
     });
-  }, [activeFilter, searchQuery]);
+  }, [activeFilter, searchQuery, allSessions]);
 
   const selectFilter = useCallback((next: SessionFilter) => {
     setActiveFilter(next);
@@ -146,18 +162,22 @@ export default function Sessions() {
                         <Car size={24} color={isDark ? "#94a3b8" : "#94a3b8"} />
                       </View>
                       <View>
-                        <Text className="text-lg font-headline font-bold text-slate-900 dark:text-white">{session.plate}</Text>
+                        <Text className="text-lg font-headline font-bold text-slate-900 dark:text-white">{session.plateNumber}</Text>
                         <Text className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-                          Started at {session.startTime}
+                          ID: {session.id.substring(0, 8)}
                         </Text>
                       </View>
                     </View>
                     <View className="items-end gap-2">
-                      {session.status === 'active' ? (
+                      {session.status === 'ACTIVE' ? (
                         <View className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/20">
                           <Text className="text-[10px] font-bold tracking-widest uppercase text-emerald-600 dark:text-emerald-400">Active</Text>
                         </View>
-                      ) : session.paid ? (
+                      ) : session.status === 'RESERVED' ? (
+                        <View className="px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20">
+                          <Text className="text-[10px] font-bold tracking-widest uppercase text-blue-600 dark:text-blue-400">Reserved</Text>
+                        </View>
+                      ) : session.paymentStatus === 'PAID' ? (
                         <View className="px-3 py-1 rounded-full bg-primary/10 dark:bg-primary/20">
                           <Text className="text-[10px] font-bold tracking-widest uppercase text-primary dark:text-emerald-500">Completed</Text>
                         </View>
@@ -175,15 +195,15 @@ export default function Sessions() {
                     <View className="flex-row items-center gap-3">
                       <Clock size={16} color={isDark ? "#64748b" : "#94a3b8"} />
                       <View>
-                        <Text className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Duration</Text>
-                        <Text className="text-sm font-bold text-slate-900 dark:text-white">{session.duration}</Text>
+                        <Text className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Status</Text>
+                        <Text className="text-sm font-bold text-slate-900 dark:text-white">{session.status}</Text>
                       </View>
                     </View>
                     <View className="flex-row items-center gap-3 pr-4">
                       <CreditCard size={16} color={isDark ? "#64748b" : "#94a3b8"} />
                       <View>
-                        <Text className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Accrued</Text>
-                        <Text className="text-sm font-bold text-slate-900 dark:text-white">ETB {session.accrued}</Text>
+                        <Text className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Payment</Text>
+                        <Text className="text-sm font-bold text-slate-900 dark:text-white font-mono">{session.paymentStatus}</Text>
                       </View>
                     </View>
                   </View>

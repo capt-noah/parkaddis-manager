@@ -6,6 +6,7 @@ import "./global.css";
 
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
+import { AuthProvider } from '../context/AuthContext';
 
 configureReanimatedLogger({
   level: ReanimatedLogLevel.warn,
@@ -36,11 +37,13 @@ function NavigationStack() {
 
 export default function RootLayout() {
   return (
-    <ThemeProvider>
-      <SafeAreaProvider>
-        <StatusBar style="auto" />
-        <NavigationStack />
-      </SafeAreaProvider>
-    </ThemeProvider>
+    <AuthProvider>
+      <ThemeProvider>
+        <SafeAreaProvider>
+          <StatusBar style="auto" />
+          <NavigationStack />
+        </SafeAreaProvider>
+      </ThemeProvider>
+    </AuthProvider>
   );
 }

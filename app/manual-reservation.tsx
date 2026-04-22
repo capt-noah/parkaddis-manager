@@ -7,18 +7,58 @@ import BottomNav from '../components/BottomNav';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 
+import { apiFetch } from '../lib/api';
+
 export default function ManualReservation() {
   const router = useRouter();
   const { isDark } = useTheme();
   const [paymentType, setPaymentType] = useState<'cash' | 'transfer'>('cash');
+  const [plateNumber, setPlateNumber] = useState('');
+  const [description, setDescription] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onSelectPayment = useCallback((type: 'cash' | 'transfer') => {
     setPaymentType(type);
   }, []);
 
-  const handleSubmit = () => {
-    // In a real app, this would submit the form data
-    router.replace('/success');
+  const handleSubmit = async () => {
+    if (!plateNumber) return;
+    setIsLoading(true);
+    setError(null);
+
+    // 1. Get locations
+    const locResult = await apiFetch<any[]>('/location');
+    const locations = Array.isArray(locResult.data) 
+      ? locResult.data 
+      : (locResult.data as any)?.data || (locResult.data as any)?.locations || [];
+      
+    const locationId = locations.length ? locations[0].id : 'default_id';
+
+    // 2. Create reservation
+    const result = await apiFetch<any>('/reservation', {
+      method: 'POST',
+      body: JSON.stringify({
+        plateNumber,
+        carModel: description, // Mapping description to carModel
+        carColor: '',
+        locationId
+      }),
+    });
+
+    setIsLoading(false);
+
+    if (result.ok && result.data) {
+      // Handle potential wrapped response { reservedSpot: { id: ... } } or direct { id: ... }
+      const reservation = result.data.reservedSpot || result.data.data || result.data;
+      
+      router.push({
+        pathname: '/success',
+        params: { reservationId: reservation.id }
+      });
+    } else {
+      setError(result.error || 'Failed to create reservation');
+    }
   };
 
   const iconColor = isDark ? "#64748b" : "#94a3b8";
@@ -57,6 +97,8 @@ export default function ManualReservation() {
                       placeholder="ABC-1234"
                       placeholderTextColor={placeholderColor}
                       autoCapitalize="characters"
+                      value={plateNumber}
+                      onChangeText={setPlateNumber}
                     />
                   </View>
                 </View>
@@ -71,6 +113,8 @@ export default function ManualReservation() {
                       className="w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-900/50 border-0 rounded-xl text-slate-900 dark:text-white font-semibold"
                       placeholder="Tesla Model 3 (Black)"
                       placeholderTextColor={placeholderColor}
+                      value={description}
+                      onChangeText={setDescription}
                     />
                   </View>
                 </View>
@@ -130,13 +174,20 @@ export default function ManualReservation() {
                 </View>
               </View>
 
+              {error && (
+                <View className="mb-4 p-4 bg-red-50 dark:bg-red-900/20 rounded-xl border border-red-100 dark:border-red-900/30">
+                  <Text className="text-red-600 dark:text-red-400 text-xs font-bold">{error}</Text>
+                </View>
+              )}
+
               <View className="pt-4">
                 <TouchableOpacity
                   onPress={handleSubmit}
-                  className="w-full bg-primary dark:bg-emerald-800 active:bg-emerald-900 py-5 rounded-2xl shadow-lg shadow-primary/20 flex-row items-center justify-center gap-3"
+                  disabled={isLoading || !plateNumber}
+                  className={`w-full py-5 rounded-2xl shadow-lg shadow-primary/20 flex-row items-center justify-center gap-3 ${isLoading || !plateNumber ? 'bg-slate-200 dark:bg-slate-700' : 'bg-primary dark:bg-emerald-800 active:bg-emerald-900'}`}
                 >
-                  <CheckCircle size={24} color="white" />
-                  <Text className="text-white font-headline font-bold text-lg">Check-in Vehicle</Text>
+                  {isLoading ? <View className="animate-spin"><Clock size={24} color="white" /></View> : <CheckCircle size={24} color="white" />}
+                  <Text className="text-white font-headline font-bold text-lg">{isLoading ? 'Processing...' : 'Check-in Vehicle'}</Text>
                 </TouchableOpacity>
               </View>
             </View>

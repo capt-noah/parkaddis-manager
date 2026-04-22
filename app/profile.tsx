@@ -20,17 +20,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import BottomNav from '../components/BottomNav';
 import { useTheme } from '../context/ThemeContext';
 
+import { useAuth } from '../context/AuthContext';
+
 export default function Profile() {
   const router = useRouter();
   const { isDark } = useTheme();
+  const { user, logout } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [isReportsOpen, setIsReportsOpen] = useState(false);
   const [isSecurityOpen, setIsSecurityOpen] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 1200);
+    const timer = setTimeout(() => setIsLoading(false), 800);
     return () => clearTimeout(timer);
   }, []);
+
+  const handleLogout = () => {
+    logout();
+    router.replace('/login');
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-background dark:bg-slate-900" edges={['top']}>
@@ -65,8 +73,9 @@ export default function Profile() {
             </View>
             
             <View className="items-center mt-4">
-              <Text className="text-2xl font-headline font-bold text-slate-900 dark:text-white">Abebe Bikila</Text>
-              <Text className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-1 uppercase tracking-widest">Terminal Manager</Text>
+              <Text className="text-2xl font-headline font-bold text-slate-900 dark:text-white">{user?.fullName || 'Manager'}</Text>
+              <Text className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-1 uppercase tracking-widest">{user?.role === 'admin' ? 'Terminal Manager' : 'Staff Member'}</Text>
+              <Text className="text-[10px] text-slate-400 mt-1 font-bold">{user?.email}</Text>
             </View>
           </View>
 
@@ -130,7 +139,10 @@ export default function Profile() {
                   <ChevronRight size={20} color="#94a3b8" />
                 </TouchableOpacity>
                 <View className="h-[1px] bg-slate-100 dark:bg-slate-700 mx-5" />
-                <TouchableOpacity className="flex-row items-center justify-between p-5 active:bg-red-50 dark:active:bg-red-900/10">
+                <TouchableOpacity 
+                  onPress={handleLogout}
+                  className="flex-row items-center justify-between p-5 active:bg-red-50 dark:active:bg-red-900/10"
+                >
                   <View className="flex-row items-center gap-4">
                     <View className="w-10 h-10 rounded-2xl bg-red-50 dark:bg-red-900/20 items-center justify-center">
                       <LogOut size={20} color="#dc2626" />

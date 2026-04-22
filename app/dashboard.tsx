@@ -8,7 +8,9 @@ import {
   Clock, 
   CreditCard, 
   CheckCircle2, 
-  QrCode 
+  QrCode,
+  ChevronRight,
+  ShieldCheck as BadgeIcon
 } from 'lucide-react-native';
 import TopBar from '../components/TopBar';
 import BottomNav from '../components/BottomNav';
@@ -17,40 +19,76 @@ import BottomSheet from '../components/BottomSheet';
 import { DashboardSkeleton } from '../components/Skeleton';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../lib/api';
+
 interface Session {
-  plate: string;
-  duration: string;
-  accrued: string;
-  status: 'active' | 'completed';
-  paid: boolean;
+  id: string;
+  plateNumber: string;
+  carModel: string;
+  carColor: string;
+  startTime: string;
+  endTime: string;
+  status: 'RESERVED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  paymentStatus: 'PENDING' | 'PAID';
+  duration?: string; // Optional field for UI display convenience
+  accrued?: string;  // Optional field for UI display convenience
 }
 
 export default function Dashboard() {
   const router = useRouter();
+  const { user } = useAuth();
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeSessions, setActiveSessions] = useState<Session[]>([]);
+  const [stats, setStats] = useState({ revenue: '0', occupancy: 0, slots: 0 });
+
+  const fetchData = async () => {
+    setIsLoading(true);
+    const result = await apiFetch<Session[]>('/reservation');
+    
+    if (result.ok && result.data) {
+      // Handle potential wrapped response { data: [...] } or direct array [...]
+      const sessions = Array.isArray(result.data) 
+        ? result.data 
+        : (result.data as any).data || (result.data as any).reservations || [];
+
+      if (!Array.isArray(sessions)) {
+        setActiveSessions([]);
+        setStats({ revenue: '0', occupancy: 0, slots: 50 });
+        setIsLoading(false);
+        return;
+      }
+
+      // Filter for active/reserved sessions for the live feed
+      const active = sessions.filter(s => s.status === 'ACTIVE' || s.status === 'RESERVED');
+      setActiveSessions(active);
+      
+      // Calculate simple stats from data
+      const totalRevenue = sessions
+        .filter(s => s.paymentStatus === 'PAID')
+        .reduce((acc, s) => acc + 40, 0); // Mock value if price not in session object
+        
+      setStats({
+        revenue: totalRevenue.toString(),
+        occupancy: Math.min(Math.round((active.length / 50) * 100), 100), // Assuming 50 total slots
+        slots: Math.max(0, 50 - active.length)
+      });
+    }
+    setIsLoading(false);
+  };
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 1200);
-    return () => clearTimeout(timer);
+    fetchData();
   }, []);
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
+    await fetchData();
+    setRefreshing(false);
   };
-
-  const handleCheckoutClick = (session: Session) => {
-    setSelectedSession(session);
-    setIsCheckoutOpen(true);
-  };
-
-  const activeSessions: Session[] = [
-    { plate: "AA 3-28941", duration: "02h 45m", accrued: "110", status: "active", paid: true },
-    { plate: "OR B-90112", duration: "00h 15m", accrued: "25", status: "active", paid: true },
-  ];
 
   return (
     <SafeAreaView className="flex-1 bg-background dark:bg-slate-900" edges={['top']}>
@@ -79,20 +117,24 @@ export default function Dashboard() {
               <Text className="text-slate-500 dark:text-slate-400 font-medium">Bole District Terminal Manager</Text>
             </View>
 
-
             {/* Current Occupancy */}
-            <View className="bg-primary rounded-[32px] p-6 shadow-lg overflow-hidden mb-4 relative">
+            <View className="bg-primary rounded-[32px] p-6 shadow-lg overflow-hidden mb-8 relative">
               <View className="relative z-10 w-full">
-                <Text className="text-[10px] font-bold text-white uppercase tracking-widest opacity-80 mb-2">Current Occupancy</Text>
+                <View className="flex-row justify-between items-start mb-2">
+                  <Text className="text-[10px] font-bold text-white uppercase tracking-widest opacity-80 mt-1">Current Occupancy</Text>
+                  <View className="bg-white/20 px-3 py-1 rounded-full">
+                    <Text className="text-white text-[10px] font-bold uppercase tracking-wider">Live View</Text>
+                  </View>
+                </View>
                 <View className="flex-row items-baseline gap-2">
-                  <Text className="text-5xl font-headline font-extrabold text-white">82%</Text>
+                  <Text className="text-5xl font-headline font-extrabold text-white">{stats.occupancy}%</Text>
                   <View className="flex-row items-center bg-white/10 px-2 py-1 rounded-full">
                     <TrendingUp size={16} color="#6ee7b7" />
                     <Text className="text-emerald-300 text-xs font-bold ml-1">+5%</Text>
                   </View>
                 </View>
-                <View className="mt-4 w-full bg-white/20 h-1.5 rounded-full overflow-hidden">
-                  <View className="bg-white h-full w-[82%] rounded-full" />
+                <View className="mt-4 w-full bg-white/20 h-2 rounded-full overflow-hidden">
+                  <View className="bg-white h-full rounded-full" style={{ width: `${stats.occupancy}%` }} />
                 </View>
               </View>
               <View className="absolute -right-4 -bottom-4 opacity-10">
@@ -100,18 +142,20 @@ export default function Dashboard() {
               </View>
             </View>
 
-            {/* Split Stats */}
-            <View className="flex-row gap-4 w-full">
-              <View className="bg-white dark:bg-slate-800 rounded-[24px] p-5 border border-slate-100 dark:border-slate-700 flex-1 shadow-sm">
-                <Text className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-2">Total Revenue</Text>
-                <Text className="text-xl font-headline font-bold text-slate-900 dark:text-white">ETB 14.2k</Text>
-                <Text className="text-[10px] text-primary dark:text-emerald-500 font-bold mt-1">Today</Text>
+            <View className="flex-row gap-3 mb-8">
+              <View className="flex-1 bg-white dark:bg-slate-800 p-5 rounded-[28px] border border-slate-100 dark:border-slate-700 shadow-sm shadow-slate-200">
+                <Text className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-slate-400 mb-2">Revenue</Text>
+                <View className="flex-row items-end gap-1">
+                  <Text className="text-2xl font-headline font-bold text-slate-900 dark:text-white">{stats.revenue}</Text>
+                  <Text className="text-xs font-bold text-slate-400 mb-1">ETB</Text>
+                </View>
               </View>
-
-              <View className="bg-white dark:bg-slate-800 rounded-[24px] p-5 border border-slate-100 dark:border-slate-700 flex-1 shadow-sm">
-                <Text className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-2">Available Slots</Text>
-                <Text className="text-xl font-headline font-bold text-slate-900 dark:text-white">34</Text>
-                <Text className="text-[10px] text-tertiary dark:text-amber-500 font-bold mt-1">Critical Low</Text>
+              <View className="flex-1 bg-white dark:bg-slate-800 p-5 rounded-[28px] border border-slate-100 dark:border-slate-700 shadow-sm shadow-slate-200">
+                <Text className="text-[10px] font-headline font-extrabold uppercase tracking-widest text-slate-400 mb-2">Available</Text>
+                <View className="flex-row items-end gap-1">
+                  <Text className="text-2xl font-headline font-bold text-slate-900 dark:text-white">{stats.slots}</Text>
+                  <Text className="text-xs font-bold text-slate-400 mb-1">Slots</Text>
+                </View>
               </View>
             </View>
           </View>
@@ -131,34 +175,29 @@ export default function Dashboard() {
             </TouchableOpacity>
           </View>
 
-          <View className="gap-4 w-full">
+          <View className="gap-4">
             {activeSessions.map((session, idx) => (
-              <TicketCard 
-                key={idx}
-                title={session.plate} 
-                subtitle="Plate Number" 
-                icon={Car} 
-                status={session.status}
+              <TouchableOpacity 
+                key={session.id} 
+                className="bg-white dark:bg-slate-800 p-5 rounded-[28px] border border-slate-100 dark:border-slate-700 flex-row items-center justify-between"
+                onPress={() => {
+                  setSelectedSession(session);
+                  setIsCheckoutOpen(true);
+                }}
               >
-                <View className="flex-row justify-between items-center w-full">
-                  <View className="flex-row gap-6">
-                    <View>
-                      <Text className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Duration</Text>
-                      <Text className="text-sm font-semibold text-slate-900 dark:text-white">{session.duration}</Text>
-                    </View>
-                    <View>
-                      <Text className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Accrued</Text>
-                      <Text className="text-sm font-semibold text-slate-900 dark:text-white">ETB {session.accrued}</Text>
-                    </View>
+                <View className="flex-row items-center gap-4">
+                  <View className={`w-12 h-12 rounded-2xl items-center justify-center ${session.status === 'ACTIVE' ? 'bg-emerald-50 dark:bg-emerald-500/10' : 'bg-blue-50 dark:bg-blue-500/10'}`}>
+                    <BadgeIcon size={24} color={session.status === 'ACTIVE' ? '#059669' : '#2563eb'} />
                   </View>
-                  <TouchableOpacity 
-                    onPress={() => handleCheckoutClick(session)}
-                    className="bg-primary dark:bg-emerald-800 px-4 py-2 rounded-lg items-center justify-center active:opacity-80 shadow-md shadow-primary/20"
-                  >
-                    <Text className="text-white text-xs font-bold uppercase tracking-wide">Check-out</Text>
-                  </TouchableOpacity>
+                  <View>
+                    <Text className="text-slate-900 dark:text-white font-headline font-bold">{session.plateNumber}</Text>
+                    <Text className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                      {session.status} • {session.paymentStatus}
+                    </Text>
+                  </View>
                 </View>
-              </TicketCard>
+                <ChevronRight size={20} color="#94a3b8" />
+              </TouchableOpacity>
             ))}
           </View>
         </ScrollView>
@@ -180,7 +219,7 @@ export default function Dashboard() {
                 </View>
                 <View>
                   <Text className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Plate Number</Text>
-                  <Text className="text-2xl font-headline font-bold text-slate-900 dark:text-white">{selectedSession.plate}</Text>
+                  <Text className="text-2xl font-headline font-bold text-slate-900 dark:text-white">{selectedSession.plateNumber}</Text>
                 </View>
               </View>
 
@@ -190,7 +229,7 @@ export default function Dashboard() {
                     <Clock size={14} color="#94a3b8" />
                     <Text className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Duration</Text>
                   </View>
-                  <Text className="text-lg font-bold text-slate-900 dark:text-white">{selectedSession.duration}</Text>
+                  <Text className="text-lg font-bold text-slate-900 dark:text-white">{selectedSession.duration || '0h'}</Text>
                 </View>
                 <View className="bg-white dark:bg-slate-700 p-4 rounded-2xl border border-slate-100 dark:border-slate-600 flex-1">
                   <View className="flex-row items-center gap-1 mb-1">

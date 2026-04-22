@@ -1,14 +1,45 @@
 import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Platform, KeyboardAvoidingView } from 'react-native';
 import { Link, useRouter } from 'expo-router';
-import { User, Mail, Badge, Lock, CheckCircle } from 'lucide-react-native';
+import { User, Mail, Smartphone, Lock, CheckCircle, AlertCircle, Loader2 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '../context/AuthContext';
 
 export default function Register() {
   const router = useRouter();
+  const { register } = useAuth();
 
-  const handleSubmit = () => {
-    router.replace('/dashboard');
+  const [fullName, setFullName] = React.useState('');
+  const [email, setEmail] = React.useState('');
+  const [phoneNumber, setPhoneNumber] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const handleSubmit = async () => {
+    if (!fullName || !email || !phoneNumber || !password) {
+      setError('Please fill in all fields');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+
+    const result = await register({
+      fullName,
+      email,
+      password,
+      phoneNumber,
+      role: 'admin', // Register as admin for the manager app
+    });
+
+    setIsSubmitting(false);
+
+    if (result.ok) {
+      router.replace('/dashboard');
+    } else {
+      setError(result.error || 'Registration failed');
+    }
   };
 
   return (
@@ -57,6 +88,8 @@ export default function Register() {
                         className="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-2xl text-slate-900 font-headline font-semibold focus:border-primary"
                         placeholder="Abebe Bikila"
                         placeholderTextColor="#94a3b8"
+                        value={fullName}
+                        onChangeText={setFullName}
                       />
                     </View>
                   </View>
@@ -74,21 +107,26 @@ export default function Register() {
                         keyboardType="email-address"
                         autoCapitalize="none"
                         placeholderTextColor="#94a3b8"
+                        value={email}
+                        onChangeText={setEmail}
                       />
                     </View>
                   </View>
 
-                  {/* Employee ID */}
+                  {/* Phone Number */}
                   <View>
-                    <Text className="text-sm font-medium text-slate-700 mb-2 px-1">Employee ID</Text>
+                    <Text className="text-sm font-medium text-slate-700 mb-2 px-1">Phone Number</Text>
                     <View className="relative justify-center">
                       <View className="absolute left-4 z-10">
-                        <Badge size={20} color="#94a3b8" />
+                        <Smartphone size={20} color="#94a3b8" />
                       </View>
                       <TextInput
                         className="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-2xl text-slate-900 font-headline font-semibold focus:border-primary"
-                        placeholder="PA-9921"
+                        placeholder="0911223344"
                         placeholderTextColor="#94a3b8"
+                        keyboardType="phone-pad"
+                        value={phoneNumber}
+                        onChangeText={setPhoneNumber}
                       />
                     </View>
                   </View>
@@ -105,18 +143,34 @@ export default function Register() {
                         placeholder="••••••••"
                         secureTextEntry
                         placeholderTextColor="#94a3b8"
+                        value={password}
+                        onChangeText={setPassword}
                       />
                     </View>
                   </View>
                 </View>
 
+                {error && (
+                  <View className="bg-red-50 p-4 rounded-xl flex-row items-center gap-3 border border-red-100">
+                    <AlertCircle size={20} color="#dc2626" />
+                    <Text className="text-red-600 text-xs font-bold flex-1">{error}</Text>
+                  </View>
+                )}
+
                 <View className="pt-2">
                   <TouchableOpacity
                     onPress={handleSubmit}
+                    disabled={isSubmitting}
                     className="w-full bg-primary flex-row items-center justify-center py-5 rounded-2xl shadow-xl shadow-primary/20 active:opacity-90 gap-2"
                   >
-                    <Text className="text-white font-headline font-bold text-base">Complete Registration</Text>
-                    <CheckCircle size={20} color="white" />
+                    {isSubmitting ? (
+                      <Loader2 size={24} color="white" className="animate-spin" />
+                    ) : (
+                      <>
+                        <Text className="text-white font-headline font-bold text-base">Complete Registration</Text>
+                        <CheckCircle size={20} color="white" />
+                      </>
+                    )}
                   </TouchableOpacity>
                 </View>
 
